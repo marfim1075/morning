@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>초등 맞춤법 요정 원정대 | 실전 웹 배포판</title>
+    
+    <!-- Tailwind CSS CDN for Premium Responsive Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Jua & Nanum Gothic -->
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nanum+Gothic:wght@400;700&display=swap" rel="stylesheet">
+    
+    <!-- Tone.js for Browser Sound Effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Canvas Confetti for Celebration -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <!-- React & React DOM UMD CDNs -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- HTM (Hyperscript Tagged Markup) for JSX-like Native Rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/htm/3.1.1/htm.umd.js"></script>
+
+    <style>
+        body {
+            font-family: 'Nanum Gothic', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .title-font {
+            font-family: 'Jua', sans-serif;
+        }
+        /* Smooth scrolling for review notes */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-b from-sky-50 via-teal-50 to-emerald-100 min-h-screen flex items-center justify-center p-2 sm:p-4">
+
+    <!-- React Root Mount Point -->
+    <div id="root" class="w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden border-4 border-emerald-200"></div>
+
+    <script type="module">
+        // Bind HTM to React's createElement
+        const html = htm.bind(React.createElement);
+        const { useState, useEffect } = React;
+
+        // Custom Sound Generator using Web Audio API via Tone.js
+        let synth;
+        try {
+            synth = new Tone.PolySynth(Tone.Synth).toDestination();
+            synth.set({ volume: -10 });
+        } catch (e) {
+            console.log("Audio contexts can only start on user interaction.");
+        }
+
+        const playSound = (type) => {
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                
+                if (type === 'correct') {
+                    const now = Tone.now();
+                    synth.triggerAttackRelease("G4", "16n", now);
+                    synth.triggerAttackRelease("C5", "16n", now + 0.08);
+                    synth.triggerAttackRelease("E5", "16n", now + 0.16);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.24);
+                } else if (type === 'wrong') {
+                    const now = Tone.now();
+                    synth.triggerAttackRelease("C4", "8n", now);
+                    synth.triggerAttackRelease("F#3", "4n", now + 0.12);
+                } else if (type === 'click') {
+                    synth.triggerAttackRelease("A4", "16n");
+                } else if (type === 'victory') {
+                    const now = Tone.now();
+                    const melody = ["C4", "E4", "G4", "C5", "E5", "G5", "C6", "E6"];
+                    melody.forEach((note, i) => {
+                        synth.triggerAttackRelease(note, "8n", now + i * 0.08);
+                    });
+                }
+            } catch (err) {
+                console.log("Audio synthesis bypassed: ", err);
+            }
+        };
+
+        const EXPANDED_QUESTION_POOL = [
+            { id: 1, mascot: "📅", mascotName: "며칠이", sentence: "오늘이 [ ❓ ]인지 정확히 알고 있니?", correct: "며칠", wrong: "몇일", explanation: "우리나라 말에는 '몇일'이라는 단어가 아예 없어요! 언제나 '며칠'이 정답이랍니다. 📅" },
+            { id: 2, mascot: "🤷", mascotName: "어떡이", sentence: "앗, 약속 시간에 늦어버렸는데 이제 [ ❓ ]?", correct: "어떡해", wrong: "어떻해", explanation: "'어떡해'는 '어떻게 해'가 한 단어로 쏙 줄어든 거예요! '어떻해'는 사전에도 없는 틀린 낱말이에요. 🤷" },
+            { id: 3, mascot: "🛑", mascotName: "안돼요", sentence: "숙제를 끝내지 않고 놀러가면 [ ❓ ]!", correct: "안 돼", wrong: "안 되", explanation: "'안 돼'는 '안 되어'의 줄임말이에요! 뒤에 '어'를 넣어서 말이 되면 '안 돼'를 쓰는 게 꿀팁이에요! 🛑" },
+            { id: 4, mascot: "💊", mascotName: "나았이", sentence: "내 정성 어린 응원 덕분에 감기가 다 [ ❓ ].", correct: "나았어", wrong: "낳았어", explanation: "몸의 상처나 병이 나아지는 것은 '낫다'예요! 아기나 알을 낳는 것은 '낳다'랍니다. 🐣" },
+            { id: 5, mascot: "🤙", mascotName: "할게용", sentence: "오늘 저녁 설거지는 내가 스스로 [ ❓ ]!", correct: "할게", wrong: "할께", explanation: "소리 내어 말할 때는 [할께]로 들리지만, 글로 쓸 때는 '-을게'를 써서 '할게'라고 얌전하게 적어야 해요! 🤙" },
+            { id: 6, mascot: "⚡", mascotName: "금세리", sentence: "마법처럼 슬픔이 [ ❓ ] 사라지고 기쁨이 찾아왔어.", correct: "금세", wrong: "금새", explanation: "'금세'는 '금방(금시에)'이라는 말에서 줄어들어서 '세'를 써요! '금새'는 물건의 가격을 뜻해요. 💰" },
+            { id: 7, mascot: "👽", mascotName: "희한이", sentence: "저 구름은 무지개색을 띠고 있네, 정말 [ ❓ ] 생겼다!", correct: "희한하게", wrong: "희안하게", explanation: "특별하고 드물어서 신기하다는 뜻은 '희한하다'예요. '희안'은 가짜 단어이니 속으면 안 돼요! 👽" },
+            { id: 8, mascot: "⛵", mascotName: "무난이", sentence: "이번 시험 문제는 엄청 어렵지 않고 [ ❓ ] 수준이었어.", correct: "무난한", wrong: "문안한", explanation: "걸림돌 없이 무던하다는 것은 '무난(無難)'이에요! '문안'은 어른께 안부 인사를 여쭐 때 쓴답니다. ✉️" },
+            { id: 9, mascot: "💖", mascotName: "설렘이", sentence: "소풍 가기 전날 밤은 가슴속에 [ ❓ ] 가득해서 잠이 안 와.", correct: "설렘", wrong: "설레임", explanation: "정답은 '설렘'이에요! 우리가 편의점에서 사 먹는 달콤한 짜먹는 아이스크림 이름이 '설레임'이라 많은 친구들이 헷갈려해요! 🍦" },
+            { id: 10, mascot: "🎭", mascotName: "역할이", sentence: "이번 연극 무대에서 나에게 가장 중요한 [ ❓ ]은 무엇일까?", correct: "역할", wrong: "역활", explanation: "자기가 맡아서 해야 하는 행동이나 직책은 '역할'이에요! '역활'은 한글 사전에 없는 말이에요! 🎭" },
+            { id: 11, mascot: "🪁", mascotName: "바람이", sentence: "우리 가족 모두 아프지 않고 행복한 게 나의 간절한 [ ❓ ]이야.", correct: "바람", wrong: "바램", explanation: "무언가 이루어지길 바라는 소원은 '바람'이에요! '바램'은 햇빛에 옷 색깔이 변하는 걸 뜻해요! 🪁" },
+            { id: 12, mascot: "🎯", mascotName: "맞힘이", sentence: "선생님이 내주신 수수께끼 정답을 단번에 [ ❓ ] 기뻐!", correct: "맞혀서", wrong: "맞춰서", explanation: "과녁이나 시험 정답을 콕 찝어 맞게 하는 것은 '맞히다'예요! '맞추다'는 퍼즐 조각을 대보거나 짝을 맞출 때 써요. 🎯" },
+            { id: 13, mascot: "🤨", mascotName: "어이동", sentence: "엉뚱한 실수만 늘어놓는 모습에 참 [ ❓ ] 웃음이 나왔어.", correct: "어이없어", wrong: "어의없어", explanation: "기가 막혀서 말이 안 나올 때는 '어이없다'예요! '어의'는 조선시대에 임금님을 치료하던 의사 선생님이에요! 🩺" },
+            { id: 14, mascot: "🍎", mascotName: "깎깎이", sentence: "엄마가 칼로 이쁘고 동그랗게 사과를 [ ❓ ] 주셨어.", correct: "깎아", wrong: "깍아", explanation: "연필을 다듬거나 과일 껍질을 벗길 때는 힘찬 쌍기역 받침인 '깎다'를 씁니다! 🍎" },
+            { id: 15, mascot: "✉️", mascotName: "붙임이", sentence: "친구에게 줄 우체국 편지봉투에 예쁜 우표를 [ ❓ ] 보냈어.", correct: "붙여서", wrong: "부쳐서", explanation: "풀로 착! 하고 달라붙게 만드는 것은 '붙이다'예요! 편지나 소포를 목적지로 보내는 것은 '부치다'랍니다. ✉️" },
+            { id: 16, mascot: "⚖️", mascotName: "든지선택", sentence: "과일을 먹[ ❓ ] 과자를 먹든지, 손은 깨끗하게 씻자!", correct: "든지", wrong: "던지", explanation: "이것저것 고를 수 있는 선택의 상황에서는 '-든지'를 씁니다! '-던지'는 예전 일을 떠올릴 때 써요! ⚖️" },
+            { id: 17, mascot: "🤔", mascotName: "어떻게", sentence: "도대체 일을 [ ❓ ] 처리해야 잘했다고 칭찬받을까?", correct: "어떻게", wrong: "어떡게", explanation: "'어떻게'는 '어떠하다'가 변한 모양이에요. '어떡게'는 틀린 말로, '어떡해'와 헷갈리지 말아요! 🤔" },
+            { id: 18, mascot: "🔍", mascotName: "드러나", sentence: "구름이 걷히며 맑고 푸른 하늘이 환하게 [ ❓ ].", correct: "드러났다", wrong: "들러났다", explanation: "가려져 있던 것이 나타날 때는 '드러나다'라고 적어요! '들러나다'는 없는 말입니다. 🔍" },
+            { id: 19, mascot: "💡", mascotName: "반듯반듯", sentence: "의자에 앉을 때는 허리를 [ ❓ ] 펴고 앉아야 척추 건강에 좋아.", correct: "반듯이", wrong: "반드시", explanation: "기울어지지 않고 곧게 하는 것은 '반듯이'예요! 꼭 하겠다는 뜻의 다짐은 '반드시'랍니다. 💡" },
+            { id: 20, mascot: "☂️", mascotName: "받쳐들고", sentence: "갑자기 하늘에서 소나기가 내려 우리는 우산을 [ ❓ ] 걸었어.", correct: "받치고", wrong: "바치고", explanation: "우산이나 양산을 펼쳐 드는 행동은 '받치다'예요! 무언가 소중한 걸 선물할 때는 '바치다'를 써요. ☂️" },
+            { id: 21, mascot: "🍪", mascotName: "바스락", sentence: "가방 깊숙이 들어있던 비스킷이 완전히 [ ❓ ] 가루가 되었어.", correct: "부서져", wrong: "부셔져", explanation: "부스러지며 깨지는 것은 '부서지다'가 맞아요! '부수다'의 피동이니까 '부서져'로 적는 게 예쁜 맞춤법이에요. 🍪" },
+            { id: 22, mascot: "🍽️", mascotName: "설거지", sentence: "밥을 맛있게 다 먹은 후에는 그릇을 [ ❓ ] 해요.", correct: "설거지", wrong: "설겆이", explanation: "옛날에는 '설겆이'라고 쓰기도 했지만, 지금은 '설거지'가 표준어로 아주 쉽게 정해졌답니다! 🍽️" },
+            { id: 23, mascot: "🛌", mascotName: "베개공주", sentence: "밤에 잘 때 너무 높은 [ ❓ ]를 베면 목이 아플 수 있어요.", correct: "베개", wrong: "배개", explanation: "누워서 머리를 '베는' 도구이기 때문에 'ㅔ'를 사용한 '베개'가 올바른 답이에요! 🛌" },
+            { id: 24, mascot: "🍲", mascotName: "보글이", sentence: "오늘 저녁 메뉴는 따끈하고 얼큰한 두부 [ ❓ ]야!", correct: "찌개", wrong: "찌게", explanation: "보글보글 끓인 맛있는 음식은 '찌개'가 맞습니다. '찌게'는 표준어가 아니에요! 🍲" },
+            { id: 25, mascot: "🏡", mascotName: "예스러움", sentence: "경주나 전주에 가면 전통 한옥의 [ ❓ ] 멋을 느낄 수 있어.", correct: "예스러운", wrong: "옛스러운", explanation: "전통적인 느낌을 뜻할 때는 '예스럽다'를 써서 '예스러운'으로 표현하는 것이 올바른 한글이랍니다! 🏡" },
+            { id: 26, mascot: "⏳", mascotName: "오래오래", sentence: "우리는 놀이터에서 정말 [ ❓ ] 신나게 그네를 탔어.", correct: "오랫동안", wrong: "오래동안", explanation: "'오래'와 '동안'이 만났을 때는 사이시옷 'ㅅ'이 쏙 들어가서 '오랫동안'이 정답이에요! ⏳" },
+            { id: 27, mascot: "💭", mascotName: "왠지궁금", sentence: "비가 오는 날에는 [ ❓ ] 기분이 촉촉하고 차분해지는 것 같아.", correct: "왠지", wrong: "웬지", explanation: "'왜 그런지 모르게'라는 뜻의 줄임말은 오직 '왠지'뿐이에요! '웬일'할 때를 제외하곤 '왠'을 많이 써요. 💭" },
+            { id: 28, mascot: "🏃", mascotName: "도전정신", sentence: "온갖 어려움을 [ ❓ ] 끝까지 결승선에 골인했어!", correct: "무릅쓰고", wrong: "무릎쓰고", explanation: "어려운 상황을 참고 이겨내는 것은 '무릅쓰다'예요! 다리에 있는 '무릎'과는 아무 관련이 없답니다! 🏃" },
+            { id: 29, mascot: "💳", mascotName: "계산맨", sentence: "마트에서 물건을 사고 신용카드로 [ ❓ ]를 마쳤어.", correct: "결제", wrong: "결재", explanation: "돈을 주고받아 처리하는 일은 '결제'예요! 선생님이나 교장선생님께 허락(승인)을 받을 때는 '결재'를 써요! 💳" },
+            { id: 30, mascot: "🤷", mascotName: "굳이굳이", sentence: "비가 오지 않는데 [ ❓ ] 장화를 신겠다고 떼를 쓰네.", correct: "굳이", wrong: "구지", explanation: "소리는 [구지]로 나지만, 글씨로 아주 얌전하게 적어줄 때는 '굳이'라고 또박또박 써야 똑똑이에요! 🤷" },
+            { id: 31, mascot: "✊", mascotName: "움큼이", sentence: "아이들이 바닷가 모래밭에서 고운 모래를 한 [ ❓ ] 쥐었어.", correct: "움큼", wrong: "웅큼", explanation: "한 손으로 가득 쥔 양을 세는 말은 '움큼'이 올바른 단어예요! '웅큼'은 가짜 단어랍니다. ✊" },
+            { id: 32, mascot: "🕊️", mascotName: "일찍새", sentence: "우리 할아버지는 [ ❓ ] 한글의 중요성을 깨달으셨대.", correct: "일찍이", wrong: "일찌기", explanation: "예전부터라는 뜻의 부사는 '일찍이'라고 적는 것이 원칙이에요! '일찌기'는 옛말이에요. 🕊️" },
+            { id: 33, mascot: "⏰", mascotName: "틈틈이", sentence: "하루 공부를 마치고 [ ❓ ] 좋아하는 책을 읽었어.", correct: "틈틈이", wrong: "틈틈히", explanation: "소리가 [틈틈이]로 나고, '-이'로 적어야 하는 단어예요. '틈틈히'는 잘못된 적기랍니다! ⏰" },
+            { id: 34, mascot: "✨", mascotName: "깨끗반짝", sentence: "방 청소를 열심히 해서 방 안이 아주 [ ❓ ] 정리되었어.", correct: "깨끗이", wrong: "깨끗히", explanation: "받침이 'ㅅ'으로 끝나는 말('깨끗') 뒤에는 주로 '이'가 붙어 '깨끗이'라고 쓰고 말해야 한답니다! ✨" },
+            { id: 35, mascot: "🐻", mascotName: "곰곰곰", sentence: "문제를 잘 모르겠어서 연필을 쥐고 [ ❓ ] 생각해보았어.", correct: "곰곰이", wrong: "곰곰히", explanation: "생각을 골똘히 할 때 쓰는 귀여운 단어는 '곰곰이'예요. '곰곰히'는 없는 사투리 형태랍니다. 🐻" },
+            { id: 36, mascot: "🍃", mascotName: "가벼이", sentence: "바람이 불자 노란 은행나무 잎들이 [ ❓ ] 흩날리기 시작했어.", correct: "가벼이", wrong: "가벼히", explanation: "'가볍다'에서 파생된 부사는 '가벼이'라고 예쁘게 적어주어야 맞습니다. 🍃" },
+            { id: 37, mascot: "🥞", mascotName: "넓적이", sentence: "동그랗고 [ ❓ ] 밀가루 반죽을 구워 맛있는 부침개를 완성했어.", correct: "넓적한", wrong: "넙적한", explanation: "옆으로 널따랗고 평평한 모습은 '넓적하다'예요. '넓적한'이 올바른 한글 맞춤법 표기입니다! 🥞" },
+            { id: 38, mascot: "🐟", mascotName: "넙치군", sentence: "바다 밑바닥에 납작하게 누워 지내는 [ ❓ ]라는 신기한 물고기가 있어.", correct: "넙치", wrong: "넓치", explanation: "비슷한 말인 '넓적하다'와는 달리, 물고기 이름은 '넙치'라고 간결하게 쓰는 것이 맞답니다! 🐟" },
+            { id: 39, mascot: "📖", mascotName: "구절초", sentence: "교과서에 나오는 감동적인 [ ❓ ]들을 골라 공책에 베껴 썼어.", correct: "구절", wrong: "귀절", explanation: "한자어에서 온 말로 '구절(句節)'이 맞는 표현이에요! '귀절'은 예전 말이라 지금은 쓰지 않아요. 📖" },
+            { id: 40, mascot: "🌌", mascotName: "어슴푸레", sentence: "해가 지고 저녁이 되자 [ ❓ ] 동네 가로등이 켜지기 시작했어.", correct: "어슴푸레", wrong: "어슴프레", explanation: "빛이 희미하고 어두운 모습은 '어슴푸레'가 정답이에요! '어슴프레'는 어색한 틀린 표현입니다. 🌌" },
+            { id: 41, mascot: "↪️", mascotName: "되레화내", sentence: "지각을 한 친구가 나에게 [ ❓ ] 짜증을 내서 조금 황당했어.", correct: "되레", wrong: "되려", explanation: "오히려라는 뜻의 표준어 줄임말은 '되레'예요! '되려'는 사람들이 아주 많이 헷갈려하는 방언이랍니다. ↪️" },
+            { id: 42, mascot: "🐢", mascotName: "뒤처지기", sentence: "친구들과 달리기를 하다가 너무 힘들어서 대열에 [ ❓ ] 말았어.", correct: "뒤처지고", wrong: "뒤쳐지고", explanation: "속도나 수준이 남들보다 밀릴 때는 '뒤처지다'를 써요! 물건을 마구 팽개칠 때는 '뒤쳐지다'를 쓴답니다. 🐢" },
+            { id: 43, mascot: "🌶️", mascotName: "아귀찜맛", sentence: "오늘 가족 외식 때 콩나물이 듬뿍 들어간 매콤한 [ ❓ ]을 먹었어.", correct: "아귀찜", wrong: "아구찜", explanation: "입이 큰 바다 물고기의 올바른 이름은 '아귀'예요! 그래서 '아귀찜'이 표준어 정답이랍니다! 🌶️" },
+            { id: 44, mascot: "🍡", mascotName: "떡볶이왕", sentence: "학교 앞 분식집에서 파는 쫄깃하고 달콤한 [ ❓ ]가 최고야!", correct: "떡볶이", wrong: "떡뽂이", explanation: "떡을 소스에 양념하여 '볶아서' 만드는 음식이므로 '떡볶이'라고 한 글자씩 정확하게 적어야 해요! 🍡" },
+            { id: 45, mascot: "🍲", mascotName: "개장국", sentence: "소고기를 넣고 얼큰하고 뜨끈하게 끓여낸 [ ❓ ] 한 그릇을 먹었어.", correct: "육개장", wrong: "육계장", explanation: "원래 개장국에서 유래한 얼큰한 소고기 국은 '육개장'이에요! 닭을 넣은 '삼계탕'의 '계'와 헷갈리지 말아요! 🍲" },
+            { id: 46, mascot: "🧔", mascotName: "구레나룻", sentence: "삼촌의 턱 옆에는 멋진 [ ❓ ]이 자라나 있었어.", correct: "구레나룻", wrong: "구레나루", explanation: "턱이나 귀 밑에 나는 수염은 '구레나룻'이 맞아요! 마지막에 'ㅅ' 받침을 꼭 적어주어야 해요! 🧔" },
+            { id: 47, mascot: "👂", mascotName: "귀띔이", sentence: "친구는 나에게 보물 상자의 비밀을 살짝 [ ❓ ]해 주었어.", correct: "귀띔", wrong: "귀뜸", explanation: "남에게 정보를 남몰래 슬쩍 알려주는 것은 '귀띔'이에요! '띔'에는 'ㅢ' 모음이 들어간답니다. 👂" },
+            { id: 48, mascot: "🫓", mascotName: "단팥이", sentence: "우리는 베이커리에서 달콤하고 부드러운 [ ❓ ]을 골라 먹었어.", correct: "단팥빵", wrong: "단팟빵", explanation: "팥이 들어간 빵이니까 '단'과 '팥'과 '빵'이 합쳐진 단어예요. '단팟빵'이 아니라 '단팥빵'으로 적어요! 🫓" },
+            { id: 49, mascot: "🛋️", mascotName: "널따리", sentence: "새로 이사 온 우리 집 거실은 운동장처럼 [ ❓ ]고 훤해.", correct: "널따랗고", wrong: "넓다랗고", explanation: "넓고 아득한 모양을 뜻할 때는 '널따랗다'라고 적어주는 것이 규칙이에요! '넓다랗다'는 틀린 말이에요. 널적하다와 헷갈리지 말아요! 🛋️" },
+            { id: 50, mascot: "⛱️", mascotName: "덮개군", sentence: "비가 오기 전에 모래가 젖지 않게 놀이터에 [ ❓ ]를 씌우자.", correct: "덮개", wrong: "덥개", explanation: "무언가를 '덮는' 도구이기 때문에 '덮-'에 명사를 만드는 '-개'가 붙어서 '덮개'가 맞아요! ⛱️" },
+            { id: 51, mascot: "🌟", mascotName: "돋보이", sentence: "예쁜 단체 티셔츠를 맞춰 입으니 우리 반 친구들이 아주 [ ❓ ].", correct: "돋보인다", wrong: "돗보인다", explanation: "더 훌륭하게 드러나 눈에 잘 띄는 것은 '돋보이다'예요! 받침으로 'ㄷ'을 써야 한답니다. 🌟" },
+            { id: 52, mascot: "🌲", mascotName: "둘러싸", sentence: "이 작고 아름다운 시골 마을은 푸른 숲으로 가득 [ ❓ ] 있어.", correct: "둘러싸여", wrong: "둘러쌓여", explanation: "사방이 에워싸이는 것은 '둘러싸이다'가 줄어든 '둘러싸여'예요! 벽을 높이 쌓는 '쌓다'와는 뜻이 달라요! 🌲" },
+            { id: 53, mascot: "🪨", mascotName: "돌멩이", sentence: "어린이 놀이터 모래밭에 섞여 있던 둥근 [ ❓ ]를 골라내 주었어.", correct: "돌멩이", wrong: "돌맹이", explanation: "길가에 굴러다니는 아주 작은 돌은 '돌멩이'가 맞아요! '메'가 아닌 '멩'에 'ㅔ'를 쓴답니다! 🪨" },
+            { id: 54, mascot: "🍕", mascotName: "뒤풀이", sentence: "어린이 연극 공연이 무사히 끝나고 배우 친구들과 맛있는 [ ❓ ]를 가졌어.", correct: "뒤풀이", wrong: "뒷풀이", explanation: "모임이나 행사를 다 마친 뒤에 갖는 모임은 '뒤풀이'가 표준어예요! 사이시옷 'ㅅ'이 들어가지 않아요! 🍕" },
+            { id: 55, mascot: "🧄", mascotName: "마늘종", sentence: "오늘 급식 반찬으로 아삭하고 건강에 좋은 [ ❓ ] 볶음이 나왔어.", correct: "마늘종", wrong: "마늘쫑", explanation: "마늘의 꽃줄기는 '마늘종'이 올바른 한글 표기예요! 소리는 [마늘쫑]으로 나지만, 쓸 때는 '마늘종'으로 써요. 🧄" },
+            { id: 56, mascot: "🐿️", mascotName: "맞닥이", sentence: "숲속 오솔길을 따라 걷다가 귀여운 아기 다람쥐를 갑자기 [ ❓ ].", correct: "맞닥뜨렸다", wrong: "맞딱뜨렸다", explanation: "예상치 못한 사람이나 상황을 마주하는 것은 '맞닥뜨리다'가 맞아요! 쌍기역이 아니라 디귿을 써서 '닥'이라고 씁니다! 🐿️" },
+            { id: 57, mascot: "📖", mascotName: "머리말", sentence: "동화책을 읽기 전에 작가 선생님이 남기신 [ ❓ ]을 먼저 읽어보았어.", correct: "머리말", wrong: "머릿말", explanation: "책의 첫머리에 쓴 짧은 글은 '머리말'이에요! 발음할 때 사이시옷 소리가 나지 않기 때문에 '머리말'로 단정하게 씁니다. 📖" },
+            { id: 58, mascot: "😎", mascotName: "멋쟁이", sentence: "예쁜 모자와 선글라스까지 쓴 우리 고양이는 진짜 동네 [ ❓ ]야!", correct: "멋쟁이", wrong: "멋장이", explanation: "멋을 잘 부리는 사람을 가리키는 접미사는 '-쟁이'예요! 기술을 가진 장인에게는 '-장이'를 쓴답니다. 😎" },
+            { id: 59, mascot: "👦", mascotName: "무동이", sentence: "아빠가 키를 더 크게 보라고 어깨 위에 [ ❓ ]을 태워 주셨어.", correct: "무동", wrong: "무등", explanation: "아이나 남을 어깨 위에 올리는 놀이는 '무동'이 올바른 표준어랍니다! 흔히 '무등 태우다'라고도 쓰지만, 표준어는 '무동'이에요! 👦" },
+            { id: 60, mascot: "⏰", mascotName: "번번이", sentence: "매일 아침 일찍 일어나자고 다짐하지만 [ ❓ ] 늦잠을 자고 말아.", correct: "번번이", wrong: "번번히", explanation: "매번 빠짐없이 늘 일어나는 일을 뜻할 때는 '-이'가 붙은 '번번이'가 올바른 표준어예요! ⏰" },
+            { id: 61, mascot: "🦴", mascotName: "뼛속이", sentence: "차가운 얼음 가득한 시냇물에 발을 담그니 [ ❓ ]까지 시원해지는 것 같아.", correct: "뼛속", wrong: "뼈속", explanation: "뼈의 속을 나타내는 낱말은 사이시옷이 들어가 '뼛속'이 정답이에요! 발음도 [뼛쏙]으로 세게 난답니다. 🦴" },
+            { id: 62, mascot: "🥣", mascotName: "사기그릇", sentence: "식탁 위에 있는 가볍고 깨끗한 하얀 [ ❓ ]에 맛있는 밥을 담았어.", correct: "사기그릇", wrong: "사깃그릇", explanation: "사기(沙器)는 한자어이고, 그릇은 우리말이에요. 하지만 사기그릇은 사이시옷을 받쳐 적지 않는 것이 표기법 원칙이랍니다! 🥣" },
+            { id: 63, mascot: "🗣️", mascotName: "성대모사", sentence: "목소리가 아주 똑같은 성우 형이 재미있는 만화 캐릭터 [ ❓ ]를 선보였어.", correct: "성대모사", wrong: "성대묘사", explanation: "목소리나 소리를 흉내 내는 것은 소리 성(聲), 띠 대(帶), 본받을 모(模), 베낄 사(寫)를 써서 '성대모사'라고 해요! 🗣️" },
+            { id: 64, mascot: "🧸", mascotName: "소꿉이", sentence: "유치원 때 단짝이었던 친구와 오랜만에 모래터에서 아기자기한 [ ❓ ]를 했어.", correct: "소꿉놀이", wrong: "소꼽놀이", explanation: "그릇 같은 장난감을 가지고 노는 소꿉장난은 '소꿉놀이'가 정답이에요! '꼽'이 아니라 '꿉'을 씁니다! 🧸" },
+            { id: 65, mascot: "🌾", mascotName: "숙맥이", sentence: "세상 물정을 잘 모르는 어리숙하고 너무순진한 사람을 가리켜 [ ❓ ]이라고 불러.", correct: "숙맥", wrong: "쑥맥", explanation: "원래 보리와 콩도 구별하지 못한다는 뜻의 '숙맥불변(菽麥不辨)'에서 온 말로, '숙맥'이라고 또박또박 씁니다! 🌾" },
+            { id: 66, mascot: "☀️", mascotName: "아지랑이", sentence: "따뜻한 봄볕에 시골길 언덕 너머로 아지랑이가 [ ❓ ] 아른아른 피어올랐어.", correct: "아지랑이가", wrong: "아지랭이가", explanation: "봄날 햇빛에 공기가 아른거리며 피어오르는 현상은 '아지랑이'가 표준어예요! '아지랭이'는 방언이랍니다. ☀️" },
+            { id: 67, mascot: "✏️", mascotName: "맞춤이", sentence: "이 연필꽂이는 내 작은 책상 위에 두기에 정말 딱 [ ❓ ]이구나!", correct: "안성맞춤", wrong: "안성마춤", explanation: "조건이나 상황이 딱 들어맞는 것을 뜻하는 단어는 경기 안성(安城)의 놋그릇 맞춤에서 유래한 '안성맞춤'이 맞습니다! ✏️" },
+            { id: 68, mascot: "📝", mascotName: "알맞이", sentence: "선생님이 내주신 종이 학습지의 빈칸에 [ ❓ ] 말을 써 보세요.", correct: "알맞은", wrong: "알맞는", explanation: "형용사 '알맞다'는 뒤에 어미 '-은'이 붙어야 어법에 맞아요! 동사인 '맞다'는 '맞는'으로 쓰이지만, '알맞다'는 무조건 '알맞은'이랍니다! 📝" },
+            { id: 69, mascot: "🐶", mascotName: "법석이", sentence: "새벽에 아기 강아지들이 거실에서 소리를 지르고 뛰어놀며 [ ❓ ]을 떨었어.", correct: "야단법석", wrong: "야단법썩", explanation: "여러 사람이 소란스럽게 북적이는 모양은 '야단법석'이 표준어예요. 발음은 [법썩]이지만 적을 땐 '법석'으로 얌전하게 적어요! 🐶" },
+            { id: 70, mascot: "👶", mascotName: "어쭙이", sentence: "어설프고 귀여운 동생이 나에게 어쭙잖은 [ ❓ ] 잔소리를 해서 웃음이 났어.", correct: "어쭙잖은", wrong: "어줍잖은", explanation: "행동이나 태도가 비웃음을 살 정도로 분수에 맞지 않고 어설플 때는 '어쭙잖다'를 써서 '어쭙잖은'이라고 적어야 해요! 👶" },
+            { id: 71, mascot: "🙅", mascotName: "억지맨", sentence: "스스로 잘못해놓고 남 탓을 하며 아무렇게나 [ ❓ ]를 쓰면 안 돼요!", correct: "억지", wrong: "어거지", explanation: "자기 생각만 우기며 무리하게 고집하는 것은 '억지'가 올바른 한글 표준어예요! '어거지'는 버려야 할 잘못된 단어랍니다. 🙅" },
+            { id: 72, mascot: "🐕", mascotName: "얼룩이", sentence: "시골 외할머니 댁 마당에는 얼룩덜룩 털을 가진 귀여운 [ ❓ ] 삽살개가 있어.", correct: "얼룩배기", wrong: "얼룩백이", explanation: "얼룩무늬가 있는 짐승이나 사람을 뜻할 때는 '얼룩배기'라고 쓰고 읽어야 똑똑이 맞춤법이에요! 🐕" },
+            { id: 73, mascot: "🐛", mascotName: "에그머니", sentence: "으악, 깜짝이야! [ ❓ ] 벌레가 방바닥에 기어 다니고 있잖아!", correct: "에그머니나", wrong: "에구머니나", explanation: "갑자기 놀라거나 무서울 때 소리치는 감탄사는 '에그머니나'가 맞아요! '에구머니나'는 틀린 표현이랍니다. 🐛" },
+            { id: 74, mascot: "🗓️", mascotName: "열흘이", sentence: "우리는 여름 방학 동안 무려 [ ❓ ]이나 할머니 댁에 머물렀어.", correct: "열흘", wrong: "여흘", explanation: "초하루부터 딱 열흘째 되는 날 또는 10일 동안을 뜻하는 말은 '열흘'이 올바른 우리말 표기예요! 🗓️" },
+            { id: 75, mascot: "🏺", mascotName: "예부터", sentence: "우리 조상님들은 [ ❓ ] 자연과 조화를 이루며 살아오셨대.", correct: "예부터", wrong: "옛부터", explanation: "아주 오래전부터라는 뜻으로 쓰일 때는 명사 '예'에 조사 '부터'가 직접 결합하여 '예부터'라고 씁니다! '옛'은 관형사라 뒤에 조사가 못 붙어요. 🏺" },
+            { id: 76, mascot: "🤖", mascotName: "오뚝이", sentence: "아무리 밀고 쓰러뜨려도 스스로 우뚝 다시 일어나는 [ ❓ ] 인형이야.", correct: "오뚝이", wrong: "오뚜기", explanation: "동사 '오뚝하다'에 명사를 만들어주는 '-이'가 붙어 '오뚝이'가 되었어요! 맛있는 카레 회사 이름이 '오뚜기'라 친구들이 많이 헷갈려해요! 🤖" },
+            { id: 77, mascot: "🎩", mascotName: "요술이", sentence: "무대 위에서 화려하게 비둘기와 카드를 꺼내 보여주는 [ ❓ ]를 보았어.", correct: "요술쟁이", wrong: "요술장이", explanation: "재미있고 신기한 요술이나 장난을 자주 부리는 사람을 가리키는 접미사는 '-쟁이'를 사용해 '요술쟁이'라고 씁니다! 🎩" },
+            { id: 78, mascot: "🌤️", mascotName: "웬만이", sentence: "오늘 날씨가 [ ❓ ] 우리 놀이터에 나가서 미끄럼틀을 탈까?", correct: "웬만하면", wrong: "왠만하면", explanation: "수준이나 형편이 허용 범위 내에 있을 때는 '웬'을 쓴 '웬만하면'이 정답이에요! 왠지(27)와는 뜻이 달라요. 🌤️" },
+            { id: 79, mascot: "🌈", mascotName: "으레히", sentence: "비가 그치고 해가 쨍쨍 나면 하늘에는 [ ❓ ] 예쁜 무지개가 뜨곤 하지.", correct: "으레", wrong: "의례", explanation: "당연하거나 습관적으로 꼭 일어나는 상황을 뜻하는 부사는 '으레'라고 써야 한답니다! '의례'는 격식을 차리는 행사를 뜻해요. 🌈" },
+            { id: 80, mascot: "🚩", mascotName: "불란이", sentence: "체육대회에서 우리 반 친구들이 [ ❓ ]하게 일렬로 맞춰 행진을 했어.", correct: "일사불란", wrong: "일사분란", explanation: "한 올의 실도 엉키지 않는 것처럼 질서가 아주 정연한 것은 아닐 불(No), 어지러울 란(亂)을 써서 '일사불란'이라고 해요! 🚩" },
+            { id: 81, mascot: "🚭", mascotName: "재떨이", sentence: "아빠가 완전히 담배를 끊으시면서 거실에 있던 은색 [ ❓ ]도 버리셨어.", correct: "재떨이", wrong: "잿떨이", explanation: "담배 재를 털어 내어 모으는 그릇은 '재'와 '떨이'가 만났지만, 사이시옷을 쓰지 않고 '재떨이'라고 써야 정답입니다! 🚭" },
+            { id: 82, mascot: "🐟", mascotName: "조리개", sentence: "엄마가 생선에 매콤하고 달달한 양념이 쏙 배어들도록 생선을 맛있게 [ ❓ ] 주셨어.", correct: "조려", wrong: "졸여", explanation: "생선이나 감자 같은 재료에 양념이 골고루 스며들게 국물을 바짝 끓이는 조리법은 '조리다(조려)'가 맞아요! 물의 양 자체를 줄이는 것은 '졸이다'예요. 🐟" },
+            { id: 83, mascot: "💻", mascotName: "장천이", sentence: "방학이 되었다고 매일 컴퓨터 앞에 앉아서 [ ❓ ] 게임만 하면 절대 안 돼요!", correct: "주야장천", wrong: "주구장창", explanation: "낮이나 밤이나 쉬지 않고 흐르는 냇물처럼 계속된다는 사자성어는 '주야장천(晝야長川)'이 정답이에요! '주구장창'은 잘못된 사투리랍니다. 💻" },
+            { id: 84, mascot: "🚌", mascotName: "지루해", sentence: "버스를 오랫동안 타서 그런지 창밖 풍경을 보는 게 정말 [ ❓ ] 느껴졌어.", correct: "지루하게", wrong: "지리하게", explanation: "시간이 너무 오래 걸려 싫증이 나고 재미없는 것은 '지루하다'예요! '지리하다'는 잘못된 한자식 표현이랍니다. 🚌" },
+            { id: 85, mascot: "🧶", mascotName: "짜깁기", sentence: "인터넷에 있는 다른 사람들의 글을 아무 생각 없이 [ ❓ ]해서 숙제를 내면 안 돼.", correct: "짜깁기", wrong: "짜집기", explanation: "구멍 뚫린 편물의 올을 실로 한 땀 한 땀 메우는 방식에서 나온 말로, 글을 편집할 때도 '짜깁기'가 정답이에요! '짜집기'는 틀린 말이에요. 🧶" },
+            { id: 86, mascot: "⛅", mascotName: "찌푸려", sentence: "햇살이 너무 강렬해서 눈이 부신 나머지 나도 모르게 이마를 잔뜩 [ ❓ ] 말았어.", correct: "찌푸리고", wrong: "찌뿌리고", explanation: "얼굴 근육을 찡그리거나 좁히는 행동은 '찌푸리다'예요! 날씨가 흐릴 때를 뜻하는 '찌뿌둥하다'와 헷갈리지 말아요! ⛅" },
+            { id: 87, mascot: "🏫", mascotName: "널찍이", sentence: "우리 반 교실은 공간이 아주 [ ❓ ] 책상을 띄워 앉기에 너무 좋아.", correct: "널찍해서", wrong: "넓찍해서", explanation: "넓고 시원하게 탁 트인 느낌을 줄 때는 '널찍하다'가 맞습니다! '넓찍하다'는 옛날 모양이라 쓰지 않아요! 🏫" },
+            { id: 88, mascot: "🌙", mascotName: "초승달", sentence: "오늘 밤 까만 밤하늘에 노랗고 예쁜 아기 손톱 모양의 [ ❓ ]이 반짝 떴어.", correct: "초승달", wrong: "초생달", explanation: "음력으로 한 달의 첫머리에 뜨는 가느다란 눈썹 모양의 달은 '초승달'이 올바른 한글 이름이에요! 🌙" },
+            { id: 89, mascot: "🍉", mascotName: "통째군", sentence: "수박을 칼로 썰지 않고 숟가락으로 [ ❓ ] 들고 마구 파먹었어!", correct: "통째로", wrong: "통채로", explanation: "나누지 않고 덩어리 전체 그대로를 가리킬 때는 '-째'를 붙여 '통째로'라고 쓰는 것이 정답이랍니다! 🍉" },
+            { id: 90, mascot: "🤫", mascotName: "핑계이", sentence: "잘못을 하고서 솔직히 말하지 않고 자꾸만 엉뚱한 [ ❓ ]를 대면 안 돼요.", correct: "핑계", wrong: "핑게", explanation: "책임을 피하기 위해 내세우는 그럴듯한 구실은 여(ㅕ)와 이(ㅣ)가 합쳐진 '계'를 쓴 '핑계'가 정답이랍니다! 🤫" },
+            { id: 91, mascot: "🤒", mascotName: "하루기", sentence: "이 지독한 감기몸살은 매일이 아니라 하루씩 걸러 아픈 [ ❓ ] 특징이 있어.", correct: "하루거리", wrong: "하루걸이", explanation: "하루씩 건너뛰어 앓는 발열성 질환이나 일은 '하루거리'가 표준어 표기법에 맞습니다! 🤒" },
+            { id: 92, mascot: "🐱", mascotName: "할짝이", sentence: "귀여운 아기 고양이가 그릇에 담긴 뽀얀 우유를 혀로 [ ❓ ] 맛있게 먹었어.", correct: "핥짝핥짝", wrong: "할짝할짝", explanation: "혀로 살살 핥아서 먹는 모습은 동사 '핥다'에서 왔기 때문에 'ㄹㅌ' 받침을 살려 '핥짝핥짝'이라고 써야 완벽해요! 🐱" },
+            { id: 93, mascot: "🌞", mascotName: "해님이", sentence: "동화책 속 구름 위에서 밝게 빛나며 우리를 지켜주는 [ ❓ ]과 달님이 그려져 있어.", correct: "해님", wrong: "햇님", explanation: "해에 인칭 접미사인 '님'이 붙은 합성어로, 접미사 앞에는 사이시옷이 들어갈 수 없으므로 무조건 '해님'이 정답입니다! 🌞" },
+            { id: 94, mascot: "🤰", mascotName: "홑몸이", sentence: "아기를 뱃속에 소중하게 품고 있는 임신부 이모는 이제 절대 [ ❓ ]이 아니에요.", correct: "홑몸", wrong: "홀몸", explanation: "아기를 가지지 않은 혼자의 몸은 '홑몸'이에요! 배우자나 형제 등 기댈 가족이 없는 사람은 '홀몸'이랍니다. 🤰" },
+            { id: 95, mascot: "😴", mascotName: "멍덩이", sentence: "새벽까지 컴퓨터 게임을 하느라 아침에 졸린 눈으로 [ ❓ ] 서 있었어.", correct: "흐리멍덩하게", wrong: "흐리멍텅하게", explanation: "정신이나 생각, 일 처리가 분명하지 못하고 흐릿할 때는 '흐리멍덩하다'가 표준어예요! 발음도 주의하세요! 😴" },
+            { id: 96, mascot: "🌶️", mascotName: "훑어라", sentence: "엄마와 함께 밭에서 갓 수확한 싱싱한 고추알을 손으로 가볍게 [ ❓ ] 땄어.", correct: "훑어", wrong: "흝어", explanation: "붙어 있는 것을 쓸어내리며 떼어내는 동작은 '훑다'예요. 그래서 '훑어'라고 적는 것이 아름다운 한글이랍니다! 🌶️" },
+            { id: 97, mascot: "👾", mascotName: "흉측이", sentence: "영화에 나오는 무시무시한 외계인 악당의 얼굴이 정말 [ ❓ ] 보였어.", correct: "흉측하게", wrong: "흉칙하게", explanation: "모양이 몹시 흉하고 악독해 보일 때는 '흉측하다'라고 적는 것이 규칙이에요! '흉칙하다'는 한글 사전에 없어요. 👾" },
+            { id: 98, mascot: "👴", mascotName: "희끗이", sentence: "우리 할아버지의 멋진 검은 머리카락 사이에 어느새 [ ❓ ] 흰머리가 나기 시작했어.", correct: "희끗희끗", wrong: "희끝희끝", explanation: "군데군데 희끗한 빛깔이 섞여 있는 모양은 '희끗희끗'이라고 적어야 바른 표현이랍니다! 👴" },
+            { id: 99, mascot: "🎡", mascotName: "설렜어", sentence: "소풍 전날 밤, 내일 만날 에버랜드 생각에 가슴이 너무나 [ ❓ ] 잠이 오지 않았어.", correct: "설렜어", wrong: "설레였어", explanation: "마음이 들떠 두근거리는 것은 '설레다'예요! 여기에 과거형 '-었-'이 붙으면 '설레었어(설렜어)'가 돼요. '설레였다'는 가짜 단어랍니다! 🎡" },
+            { id: 100, mascot: "🏃", mascotName: "부리나", sentence: "학교 늦을 시간이 다가오자 나는 가방을 메고 현관문 밖으로 [ ❓ ] 뛰어 나갔어.", correct: "부리나케", wrong: "불이나케", explanation: "매우 급하고 빠르게 움직이는 동작은 '부리나케'가 정답이에요! 옛날에 불을 붙일 때 급히 불을 지피던 행동에서 나온 귀여운 말이랍니다! 🏃" }
+        ];
+
+        function App() {
+            const [gameStage, setGameStage] = useState('lobby');
+            const [playerName, setPlayerName] = useState('한글요정');
+            const [gameMode, setGameMode] = useState('short'); // 'short' (10), 'marathon' (20), 'survival' (infinite till 3 fails)
+            
+            // Gameplay States
+            const [questions, setQuestions] = useState([]);
+            const [currentIndex, setCurrentIndex] = useState(0);
+            const [currentQuestion, setCurrentQuestion] = useState(null);
+            const [options, setOptions] = useState([]);
+            const [selectedOption, setSelectedOption] = useState(null);
+            const [hearts, setHearts] = useState(3);
+            const [score, setScore] = useState(0);
+            
+            // Results & Review Notebook
+            const [incorrectHistory, setIncorrectHistory] = useState([]);
+
+            // Helper: Shuffle Arrays randomly
+            const shuffleArray = (array) => {
+                const arr = [...array];
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                }
+                return arr;
+            };
+
+            const startGame = () => {
+                playSound('click');
+                const shuffled = shuffleArray(EXPANDED_QUESTION_POOL);
+                
+                let gameQuestions = [];
+                if (gameMode === 'short') {
+                    gameQuestions = shuffled.slice(0, 10);
+                } else if (gameMode === 'marathon') {
+                    gameQuestions = shuffled.slice(0, 20);
+                } else {
+                    gameQuestions = shuffled; // Survival
+                }
+
+                setQuestions(gameQuestions);
+                setCurrentIndex(0);
+                setHearts(3);
+                setScore(0);
+                setIncorrectHistory([]);
+                
+                setupQuestion(gameQuestions[0]);
+                setGameStage('match');
+            };
+
+            const setupQuestion = (question) => {
+                if (!question) return;
+                setCurrentQuestion(question);
+                setSelectedOption(null);
+
+                const opts = shuffleArray([
+                    { text: question.correct, isCorrect: true },
+                    { text: question.wrong, isCorrect: false }
+                ]);
+                setOptions(opts);
+            };
+
+            const handleSelect = (opt) => {
+                if (selectedOption) return;
+                setSelectedOption(opt);
+
+                if (opt.isCorrect) {
+                    playSound('correct');
+                    setScore(prev => prev + 1);
+                } else {
+                    playSound('wrong');
+                    setHearts(prev => {
+                        const nextHearts = prev - 1;
+                        return nextHearts;
+                    });
+                    
+                    setIncorrectHistory(prev => {
+                        if (!prev.find(item => item.id === currentQuestion.id)) {
+                            return [...prev, currentQuestion];
+                        }
+                        return prev;
+                    });
+                }
+                setGameStage('feedback');
+            };
+
+            const handleNext = () => {
+                playSound('click');
+                
+                const actualNextHearts = selectedOption && !selectedOption.isCorrect ? hearts - 1 : hearts;
+                
+                if (actualNextHearts <= 0) {
+                    endGame();
+                    return;
+                }
+
+                const nextIndex = currentIndex + 1;
+                
+                if (gameMode === 'short' && nextIndex >= 10) {
+                    endGame();
+                    return;
+                }
+                if (gameMode === 'marathon' && nextIndex >= 20) {
+                    endGame();
+                    return;
+                }
+
+                if (nextIndex >= questions.length) {
+                    if (gameMode === 'survival') {
+                        const freshShuffled = shuffleArray(EXPANDED_QUESTION_POOL);
+                        setQuestions(prev => [...prev, ...freshShuffled]);
+                    } else {
+                        endGame();
+                        return;
+                    }
+                }
+
+                setCurrentIndex(nextIndex);
+                setupQuestion(questions[nextIndex] || questions[0]);
+                setGameStage('match');
+            };
+
+            const endGame = () => {
+                setGameStage('summary');
+                playSound('victory');
+                triggerConfetti();
+            };
+
+            const triggerConfetti = () => {
+                const duration = 2.5 * 1000;
+                const end = Date.now() + duration;
+
+                (function frame() {
+                    confetti({
+                        particleCount: 4,
+                        angle: 60,
+                        spread: 55,
+                        origin: { x: 0 }
+                    });
+                    confetti({
+                        particleCount: 4,
+                        angle: 120,
+                        spread: 55,
+                        origin: { x: 1 }
+                    });
+
+                    if (Date.now() < end) {
+                        requestAnimationFrame(frame);
+                    }
+                }());
+            };
+
+            const getBadge = (userScore, mode) => {
+                if (userScore === 0) return { title: "한글 새싹 요정 🌱", color: "text-emerald-600 bg-emerald-50 border-emerald-200" };
+                const maxVal = mode === 'short' ? 10 : mode === 'marathon' ? 20 : 30;
+                const ratio = userScore / maxVal;
+                
+                if (mode === 'survival') {
+                    if (userScore >= 45) return { title: "무적의 한글 신선 🌌", color: "text-purple-700 bg-purple-100 border-purple-300" };
+                    if (userScore >= 25) return { title: "세종대왕 수호대장 🛡️", color: "text-yellow-700 bg-yellow-100 border-yellow-300" };
+                    return { title: "새내기 모험가 🎒", color: "text-sky-700 bg-sky-100 border-sky-300" };
+                }
+
+                if (ratio >= 0.9) return { title: "세종대왕 한글 장군 👑", color: "text-yellow-700 bg-yellow-100 border-yellow-300" };
+                if (ratio >= 0.7) return { title: "맞춤법 척척박사 🎓", color: "text-indigo-700 bg-indigo-100 border-indigo-300" };
+                if (ratio >= 0.4) return { title: "무럭무럭 글짓기 요정 ✍️", color: "text-sky-700 bg-sky-100 border-sky-300" };
+                return { title: "한글 배움 영웅 🛡️", color: "text-orange-700 bg-orange-100 border-orange-300" };
+            };
+
+            const currentBadge = getBadge(score, gameMode);
+
+            return html`
+                <div className="p-4 sm:p-6 text-slate-800">
+                    
+                    <!-- Header Bar -->
+                    <div className="flex justify-between items-center border-b-4 border-dashed border-emerald-100 pb-4 mb-4">
+                        <div className="flex items-center gap-2 cursor-pointer" onClick=${() => { playSound('click'); setGameStage('lobby'); }}>
+                            <span className="text-3xl">🧚‍♂️</span>
+                            <div>
+                                <h1 className="title-font text-2xl sm:text-3xl text-emerald-600 tracking-wide">맞춤법 요정 원정대</h1>
+                                <p className="text-xs text-slate-500 font-bold">1대1 친절한 한글 맞춤법 퀴즈</p>
+                            </div>
+                        </div>
+                        ${gameStage !== 'lobby' ? html`
+                            <div className="flex flex-col items-end gap-1">
+                                <div className="text-xs bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full font-bold">
+                                    용사: <span className="text-emerald-950">${playerName}</span>
+                                </div>
+                                <div className="flex gap-0.5 mt-1">
+                                    ${[...Array(3)].map((_, i) => html`
+                                        <span key=${i} className="text-lg transition-transform duration-300">
+                                            ${i < hearts ? '💖' : '🤍'}
+                                        </span>
+                                    `)}
+                                </div>
+                            </div>
+                        ` : null}
+                    </div>
+
+                    <!-- 1. Lobby Area -->
+                    ${gameStage === 'lobby' ? html`
+                        <div className="text-center py-4">
+                            <div className="relative inline-block mb-4">
+                                <span className="text-7xl animate-bounce inline-block">🎯</span>
+                                <span className="absolute -top-1 -right-2 text-3xl">✨</span>
+                            </div>
+                            
+                            <h2 className="title-font text-2xl sm:text-3xl text-emerald-700 mb-2 leading-snug">
+                                재미있게 고르는 1대1 맞춤법 퀴즈!
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto mb-6 px-2 leading-relaxed">
+                                두 가지 낱말 중 알맞은 모양의 진짜 요정을 찾아주세요! <br/>
+                                <strong className="text-emerald-600 font-bold">총 100문제의 풍부한 맞춤법 보물섬</strong>이 기다리고 있어요!
+                            </p>
+
+                            <div className="bg-amber-50 rounded-2xl p-4 sm:p-5 max-w-md mx-auto border-2 border-amber-200 text-left mb-6 shadow-sm">
+                                <div className="mb-4">
+                                    <label className="block text-slate-700 font-bold mb-1.5 text-sm">🎒 도전자 어린이 이름:</label>
+                                    <input 
+                                        type="text" 
+                                        value=${playerName}
+                                        onChange=${(e) => setPlayerName(e.target.value.slice(0, 8))}
+                                        placeholder="멋진 이름을 입력하세요"
+                                        className="w-full border-2 border-amber-300 rounded-xl p-2.5 text-center text-lg font-bold focus:outline-none focus:border-emerald-500 bg-white"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-slate-700 font-bold mb-2 text-sm">🗺️ 도전할 모험 코스 선택 (100문제 무작위 출제):</label>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <button 
+                                            onClick=${() => { playSound('click'); setGameMode('short'); }}
+                                            className=${`p-3 rounded-xl border-2 font-bold text-center transition-all ${gameMode === 'short' ? 'bg-emerald-600 text-white border-emerald-700 shadow-md scale-105' : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'}`}
+                                        >
+                                            <span className="block text-lg">🏃</span>
+                                            단거리
+                                            <span className="block text-2xs font-normal opacity-90">(10문제 코스)</span>
+                                        </button>
+                                        <button 
+                                            onClick=${() => { playSound('click'); setGameMode('marathon'); }}
+                                            className=${`p-3 rounded-xl border-2 font-bold text-center transition-all ${gameMode === 'marathon' ? 'bg-emerald-600 text-white border-emerald-700 shadow-md scale-105' : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'}`}
+                                        >
+                                            <span className="block text-lg">👟</span>
+                                            마라톤
+                                            <span className="block text-2xs font-normal opacity-90">(20문제 코스)</span>
+                                        </button>
+                                        <button 
+                                            onClick=${() => { playSound('click'); setGameMode('survival'); }}
+                                            className=${`p-3 rounded-xl border-2 font-bold text-center transition-all ${gameMode === 'survival' ? 'bg-rose-600 text-white border-rose-700 shadow-md scale-105' : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'}`}
+                                        >
+                                            <span className="block text-lg">🔥</span>
+                                            무한도전
+                                            <span className="block text-2xs font-normal opacity-90">(목숨 3개 서바이벌)</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex justify-center max-w-md mx-auto">
+                                <button 
+                                    onClick=${startGame}
+                                    className="title-font w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white text-xl py-4 px-6 rounded-2xl shadow-lg hover:shadow-xl transform hover:scale-105 active:scale-95 transition-all"
+                                >
+                                    맞춤법 모험 떠나기 🚀
+                                </button>
+                            </div>
+                        </div>
+                    ` : null}
+
+                    <!-- 2. Match Arena -->
+                    ${gameStage === 'match' && currentQuestion ? html`
+                        <div>
+                            <!-- Progress Bar -->
+                            <div className="bg-slate-100 rounded-full h-3.5 w-full mb-6 overflow-hidden flex">
+                                <div 
+                                    className="bg-emerald-500 h-full transition-all duration-300"
+                                    style=${{ 
+                                        width: `${gameMode === 'survival' 
+                                            ? Math.min((currentIndex / 100) * 100, 100) 
+                                            : (currentIndex / (gameMode === 'short' ? 10 : 20)) * 100}%` 
+                                    }}
+                                ></div>
+                            </div>
+
+                            <!-- Stage details -->
+                            <div className="flex justify-between items-center text-xs text-slate-500 font-semibold mb-3 px-1">
+                                <span>
+                                    모드: <span className="text-emerald-600 font-bold">
+                                        ${gameMode === 'short' ? '단거리 (10문항)' : gameMode === 'marathon' ? '마라톤 (20문항)' : '무한 생존 도전'}
+                                    </span>
+                                </span>
+                                <span>
+                                    진행도: <span className="text-slate-800 font-bold">${currentIndex + 1}</span> 
+                                    ${gameMode !== 'survival' && ` / ${gameMode === 'short' ? 10 : 20}`} 번째 문제
+                                </span>
+                            </div>
+
+                            <!-- Problem Box -->
+                            <div className="bg-slate-800 text-white rounded-2xl p-6 sm:p-8 mb-6 text-center border-4 border-slate-700 relative shadow-inner">
+                                <div className="absolute top-2 left-2 text-xl opacity-20">✏️</div>
+                                <span className="bg-emerald-400 text-slate-900 text-xs px-3 py-1 rounded-full font-bold mb-3 inline-block">알맞은 맞춤법을 선택하세요!</span>
+                                <p className="title-font text-lg sm:text-2xl tracking-wide leading-relaxed mt-2">
+                                    ${currentQuestion.sentence}
+                                </p>
+                            </div>
+
+                            <!-- Choices Area (1-on-1 Selection) -->
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                ${options.map((opt, i) => html`
+                                    <button
+                                        key=${i}
+                                        onClick=${() => handleSelect(opt)}
+                                        className=${`border-4 border-emerald-100 rounded-2xl bg-white hover:bg-emerald-50 p-6 shadow-sm flex flex-col justify-center items-center text-center transition-all transform hover:scale-[1.03] active:scale-95`}
+                                    >
+                                        <span className="text-slate-400 text-xs font-bold mb-1">선택지 ${i + 1}</span>
+                                        <span className="title-font text-2xl sm:text-3xl font-bold text-slate-800 hover:text-emerald-700">
+                                            ${opt.text}
+                                        </span>
+                                    </button>
+                                `)}
+                            </div>
+                        </div>
+                    ` : null}
+
+                    <!-- 3. Immediate Interactive Feedback -->
+                    ${gameStage === 'feedback' && currentQuestion ? html`
+                        <div className="text-center py-4">
+                            <!-- Correct / Incorrect Header -->
+                            <div className="mb-4">
+                                ${selectedOption && selectedOption.isCorrect ? html`
+                                    <span className="text-7xl animate-bounce inline-block">🎉</span>
+                                    <h2 className="title-font text-3xl text-emerald-600 mt-2">우와, 완벽해요! 정답이에요!</h2>
+                                ` : html`
+                                    <span className="text-7xl inline-block animate-pulse">💡</span>
+                                    <h2 className="title-font text-3xl text-orange-600 mt-2">오답도 좋은 배움이에요!</h2>
+                                `}
+                            </div>
+
+                            <!-- Character Explanation Box -->
+                            <div className="bg-amber-50 border-2 border-amber-200 rounded-3xl p-5 max-w-lg mx-auto my-6 text-left relative shadow-sm">
+                                <span className="absolute -top-3 left-4 bg-amber-400 text-slate-900 text-xs px-3 py-1 rounded-full font-bold flex items-center gap-1">
+                                    <span>{currentQuestion.mascot}</span>
+                                    <span>{currentQuestion.mascotName} 요정의 해설 주머니</span>
+                                </span>
+                                
+                                <div className="mt-3 mb-4 p-3 bg-white rounded-xl border border-amber-100">
+                                    <p className="text-slate-400 text-xs font-bold">바르게 고친 문장:</p>
+                                    <p className="text-slate-800 font-bold text-base sm:text-lg">
+                                        ${currentQuestion.sentence.replace('[ ❓ ]', `[ ${currentQuestion.correct} ]`)}
+                                    </p>
+                                </div>
+
+                                <p className="text-sm sm:text-base text-slate-700 leading-relaxed font-semibold">
+                                    ${currentQuestion.explanation}
+                                </p>
+                            </div>
+
+                            <!-- Action button -->
+                            <button
+                                onClick=${handleNext}
+                                className="title-font bg-emerald-600 hover:bg-emerald-700 text-white text-lg sm:text-xl py-3 px-10 rounded-2xl shadow-md transform hover:scale-105 transition-all"
+                            >
+                                다음 문제로 가기 ➡️
+                            </button>
+                        </div>
+                    ` : null}
+
+                    <!-- 4. Summary & Review Notebook -->
+                    ${gameStage === 'summary' ? html`
+                        <div className="text-center py-4">
+                            <span className="text-8xl animate-bounce inline-block">🏆</span>
+                            <h2 className="title-font text-3xl sm:text-4xl text-emerald-600 mt-3 mb-1">
+                                모험 완료! 수고하셨습니다!
+                            </h2>
+                            <p className="text-sm text-slate-500 font-bold mb-4">
+                                우리 국어 수호 용사 <span className="text-emerald-700 text-base underline">${playerName}</span>님이 훌륭하게 모험을 끝마쳤습니다!
+                            </p>
+
+                            <!-- Badge and Score Display -->
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-md mx-auto mb-6">
+                                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
+                                    <span className="text-slate-500 text-xs font-bold block mb-1">최종 맞춘 개수</span>
+                                    <span className="title-font text-3xl text-emerald-600 font-bold">${score}개</span>
+                                    <span className="text-2xs text-slate-400 block mt-1">
+                                        ${gameMode === 'short' ? '총 10문제 중' : gameMode === 'marathon' ? '총 20문제 중' : '무한 서바이벌 모드'}
+                                    </span>
+                                </div>
+                                <div className=${`rounded-2xl p-4 border flex flex-col justify-center items-center ${currentBadge.color}`}>
+                                    <span className="text-2xs font-bold block opacity-80">수여된 우리말 칭호</span>
+                                    <span className="title-font text-base sm:text-lg font-bold text-center mt-1">
+                                        ${currentBadge.title}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Incorrect Review Section (오답 노트) -->
+                            ${incorrectHistory.length > 0 ? html`
+                                <div className="bg-emerald-50/50 border border-emerald-100 rounded-2xl p-4 text-left max-w-lg mx-auto mb-6">
+                                    <h3 className="font-bold text-slate-800 text-sm mb-3 flex items-center gap-1.5">
+                                        <span>📝</span> 오늘의 알짜배기 오답 복습장 (${incorrectHistory.length}문항)
+                                    </h3>
+                                    <div className="space-y-3 max-h-64 overflow-y-auto pr-2">
+                                        ${incorrectHistory.map((q, idx) => html`
+                                            <div key=${idx} className="bg-white p-3 rounded-xl border border-emerald-100">
+                                                <div className="flex items-center gap-1 text-xs text-red-500 font-bold mb-1">
+                                                    <span>🚨</span>
+                                                    <span>복습 노트 ${idx + 1}</span>
+                                                </div>
+                                                <p className="text-slate-800 font-bold text-sm mb-1">
+                                                    ${q.sentence.replace('[ ❓ ]', `[ ${q.correct} ]`)}
+                                                </p>
+                                                <p className="text-xs text-slate-600 leading-relaxed font-semibold">
+                                                    ${q.explanation}
+                                                </p>
+                                            </div>
+                                        `)}
+                                    </div>
+                                </div>
+                            ` : html`
+                                <div className="bg-emerald-50 rounded-2xl p-6 max-w-md mx-auto mb-6 border border-emerald-100">
+                                    <p className="text-sm font-bold text-emerald-800">🎉 와우! 틀린 문제가 하나도 없어요!</p>
+                                    <p className="text-xs text-slate-500 mt-1">완벽하게 모든 맞춤법 수호를 마친 맞춤법 대장님입니다!</p>
+                                </div>
+                            `}
+
+                            <!-- Action Buttons -->
+                            <div className="flex flex-col sm:flex-row gap-3 justify-center items-center max-w-md mx-auto">
+                                <button
+                                    onClick=${startGame}
+                                    className="title-font w-full flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-lg py-3.5 px-8 rounded-2xl shadow transition-all transform hover:scale-105 active:scale-95"
+                                >
+                                    한 번 더 모험하기 🔄
+                                </button>
+                                <button
+                                    onClick=${() => { playSound('click'); setGameStage('lobby'); }}
+                                    className="title-font w-full sm:w-auto bg-slate-500 hover:bg-slate-600 text-white text-lg py-3.5 px-8 rounded-2xl shadow transition-all transform hover:scale-105 active:scale-95"
+                                >
+                                    메인으로 가기 🏠
+                                </button>
+                            </div>
+                        </div>
+                    ` : null}
+
+                </div>
+            `;
+        }
+
+        // Mount React application
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(html`<${App} />`);
+    </script>
+</body>
+</html>
